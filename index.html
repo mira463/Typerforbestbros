@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8" />
+<title>Тренажёр печати — WPM & Точность</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 800px; margin: 40px auto; line-height: 1.5; }
+  .wrap { padding: 16px; border: 1px solid #ddd; border-radius: 12px; }
+  .text { font-size: 18px; user-select: none; }
+  .word { padding: 2px 4px; margin-right: 4px; border-radius: 6px; }
+  .current { outline: 2px solid #999; }
+  .ok { background: #e6ffed; }
+  .bad { background: #ffe6e6; }
+  .stats { display: flex; gap: 16px; margin: 12px 0; }
+  .controls { display: flex; gap: 8px; margin-top: 8px; }
+  input[type="text"] { width: 100%; padding: 10px; font-size: 18px; border-radius: 8px; border: 1px solid #ccc; }
+  button { padding: 8px 12px; border-radius: 8px; border: 1px solid #ccc; cursor: pointer; }
+</style>
+<div class="wrap">
+  <h1>Тренажёр печати</h1>
+  <div class="stats">
+    <div>Время: <span id="time">0.0</span> c</div>
+    <div>WPM: <span id="wpm">0</span></div>
+    <div>Точность: <span id="acc">100%</span></div>
+  </div>
+  <div class="text" id="text"></div>
+  <input id="input" type="text" placeholder="Начни печатать здесь..." disabled />
+  <div class="controls">
+    <button id="start">Старт</button>
+    <button id="new">Новый текст</button>
+    <select id="len">
+      <option value="25">25 слов</option>
+      <option value="50" selected>50 слов</option>
+      <option value="100">100 слов</option>
+    </select>
+  </div>
+</div>
+
+<script>
+const WORDS = ("это я ты он она они мы вы код игра проект скорость точность клавиатура экран окно браузер школа " +
+"компьютер мышь трекпад функция цикл массив объект сервер клиент сеть модуль кнопка окно страница " +
+"python java script html css тип символ строка число логика событие ввод вывод тренировка " +
+"быстрый медленный простой сложный результат рекорд практика улучшение ошибка успех прогресс " +
+"тест задача уровень режим старт финиш время буква слово текст").split(" ");
+
+const textEl = document.getElementById("text");
+const inputEl = document.getElementById("input");
+const timeEl = document.getElementById("time");
+const wpmEl  = document.getElementById("wpm");
+const accEl  = document.getElementById("acc");
+const startBtn = document.getElementById("start");
+const newBtn = document.getElementById("new");
+const lenSel = document.getElementById("len");
+
+let target = [];
+let current = 0;
+let startedAt = null;
+let timerId = null;
+let typedChars = 0;
+let correctChars = 0;
+
+function randWords(n){
+  const out = [];
+  for(let i=0;i<n;i++) out.push(WORDS[Math.floor(Math.random()*WORDS.length)]);
+  return out;
+}
+
+function render(){
+  textEl.innerHTML = "";
+  target.forEach((w,i)=>{
+    const span = document.createElement("span");
+    span.textContent = w;
+    span.className = "word" + (i===current ? " current" : "");
+    textEl.appendChild(span);
+    if(i < target.length-1) textEl.insertAdjacentText("beforeend"," ");
+  });
+}
+
+function newText(){
+  target = randWords(parseInt(lenSel.value,10));
+  current = 0;
+  startedAt = null;
+  typedChars = 0;
+  correctChars = 0;
+  inputEl.value = "";
+  inputEl.disabled = true;
+  timeEl.textContent = "0.0";
+  wpmEl.textContent = "0";
+  accEl.textContent = "100%";
+  if(timerId) { clearInterval(timerId); timerId = null; }
+  render();
+}
+
+function start(){
+  if(!target.length) newText();
+  inputEl.disabled = false;
+  inputEl.focus();
+  startedAt = performance.now();
+  if(timerId) clearInterval(timerId);
+  timerId = setInterval(updateStats, 100);
+}
+
+function finish(){
+  inputEl.disabled = true;
+  if(timerId){ clearInterval(timerId); timerId = null; }
+  updateStats();
+}
+
+function updateStats(){
+  const secs = (performance.now() - startedAt) / 1000;
+  timeEl.textContent = secs.toFixed(1);
+  // WPM = (правильно набранные символы / 5) / минуты
+  const minutes = secs / 60;
+  const wpm = minutes > 0 ? Math.round((correctChars/5) / minutes) : 0;
+  wpmEl.textContent = wpm.toString();
+  const acc = typedChars > 0 ? Math.max(0, Math.min(100, Math.round((correctChars/typedChars)*100))) : 100;
+  accEl.textContent = acc + "%";
+}
+
+function updateHighlight(state){
+  const nodes = textEl.querySelectorAll(".word");
+  nodes.forEach((n,i)=>{
+    n.classList.remove("current","ok","bad");
+    if(i === current) n.classList.add("current");
+    if(i < current) n.classList.add(state[i] ? "ok" : "bad");
+  });
+}
+
+startBtn.onclick = () => {
+  if(inputEl.disabled) start();
+  else finish();
+};
+
+newBtn.onclick = () => { newText(); };
+
+inputEl.addEventListener("input", ()=>{
+  if(startedAt === null) { start(); return; }
+  const val = inputEl.value;
+  // пробел = проверка слова
+  if(val.endsWith(" ")){
+    const word = val.trim();
+    const correct = word === target[current];
+    typedChars += word.length + 1; // включая пробел
+    // корректные символы — минимум по длине совпадающих подряд символов
+    const m = Math.min(word.length, target[current].length);
+    let localCorrect = 0;
+    for(let i=0;i<m;i++) if(word[i] === target[current][i]) localCorrect++;
+    // если слово целиком верное, зачтём всю длину и пробел
+    correctChars += correct ? (target[current].length + 1) : localCorrect;
+    state[current] = correct;
+    current++;
+    inputEl.value = "";
+    render();
+    updateHighlight(state);
+    if(current >= target.length){
+      finish();
+    }
+  } else {
+    // в процессе ввода подсветим текущее слово
+    const curWord = target[current] || "";
+    const partial = val;
+    // обновим временную точность по символам
+    let localTyped = partial.length;
+    let localCorrect = 0;
+    for(let i=0;i<Math.min(curWord.length, partial.length); i++){
+      if(curWord[i] === partial[i]) localCorrect++;
+    }
+    // не добавляем в счётчики до завершения слова — только визуально
+  }
+});
+
+let state = []; // true/false по словам
+newText();
+</script>
+</html>
